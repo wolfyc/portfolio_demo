@@ -1,0 +1,573 @@
+/* ============================================================
+   VARIABLES & RESET
+   ============================================================ */
+:root {
+  --color-bg: #0e0f1a;
+  --color-surface: #1a1c2e;
+  --color-text: #f4f4f8;
+  --color-text-muted: #a3a6c2;
+  --color-accent: #7c8cff;
+  --color-accent-2: #ff6b9d;
+  --color-border: #2c2f4a;
+
+  --font-heading: 'Space Grotesk', sans-serif;
+  --font-body: 'Inter', sans-serif;
+
+  --nav-height: 72px;
+
+  /* Durée/courbe de la transition entre panneaux — réutilisée en JS
+     (SLIDE_MS dans script.js) pour verrouiller le scroll pendant l'anim. */
+  --slide-duration: 700ms;
+  --slide-ease: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  line-height: 1.6;
+  /* Le site ne scrolle jamais nativement : .stage occupe tout le
+     viewport et c'est .deck qui se déplace via transform (voir JS). */
+  height: 100vh;
+  overflow: hidden;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+button, input, textarea {
+  font-family: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ============================================================
+   NAVIGATION / UI FIXE (par-dessus le diaporama)
+   ============================================================ */
+.nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--nav-height);
+  display: flex;
+  align-items: center;
+  padding: 0 6vw;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.nav__logo {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: -0.01em;
+  pointer-events: auto;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);
+}
+
+.nav__logo-accent {
+  color: var(--color-accent);
+}
+
+/* Compteur "01 / 10" en haut à droite, façon repère éditorial */
+.progress-index {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: var(--nav-height);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 6vw;
+  z-index: 100;
+  font-family: var(--font-heading);
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  color: var(--color-text);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.progress-index__sep {
+  color: var(--color-text-muted);
+}
+
+/* Indice de scroll persistant, bas de l'écran, + boutons prev/next
+   explicites ("boutons" demandés en plus de la molette). */
+.scroll-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 2rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  z-index: 100;
+  color: var(--color-text);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);
+}
+
+.scroll-hint__label {
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.scroll-hint__btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(244, 244, 248, 0.35);
+  background: rgba(20, 22, 41, 0.4);
+  backdrop-filter: blur(6px);
+  color: var(--color-text);
+  font-size: 1rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
+}
+
+.scroll-hint__btn:hover {
+  border-color: var(--color-accent);
+  transform: translateY(-2px);
+}
+
+.scroll-hint__btn:disabled {
+  opacity: 0.25;
+  cursor: default;
+  transform: none;
+}
+
+/* Points de navigation directe, bord droit de l'écran */
+.dots {
+  position: fixed;
+  right: 1.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  z-index: 100;
+}
+
+.dots__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: rgba(244, 244, 248, 0.35);
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.dots__dot:hover {
+  background: rgba(244, 244, 248, 0.7);
+}
+
+.dots__dot.is-active {
+  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
+  transform: scale(1.4);
+}
+
+/* ============================================================
+   STAGE / DECK — le moteur du diaporama plein écran
+   ============================================================ */
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.deck {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  will-change: transform;
+  transition: transform var(--slide-duration) var(--slide-ease);
+}
+
+/* Chaque panneau occupe tout le viewport ; sa position dans la grille
+   (data-col / data-row) est traduite en left/top par script.js au
+   chargement. Le .deck se translate ensuite pour amener le panneau
+   courant à (0,0). */
+.panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel--photo,
+.panel--hero {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.panel--hero {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(124, 140, 255, 0.18), transparent 45%),
+    radial-gradient(circle at 80% 70%, rgba(255, 107, 157, 0.14), transparent 45%),
+    var(--color-bg);
+}
+
+/* Voile sombre pour garantir la lisibilité du texte sur les photos */
+.panel__overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(6, 7, 14, 0.85) 0%,
+    rgba(6, 7, 14, 0.35) 45%,
+    rgba(6, 7, 14, 0.25) 100%
+  );
+}
+
+.panel__overlay--strong {
+  background: rgba(6, 7, 14, 0.6);
+}
+
+.panel__content {
+  position: relative;
+  z-index: 2;
+  max-width: 640px;
+  padding: 0 6vw;
+  align-self: flex-end;
+  padding-bottom: 12vh;
+}
+
+.panel__content--center {
+  align-self: center;
+  padding-bottom: 0;
+  text-align: center;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.panel__eyebrow {
+  color: var(--color-accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  margin-bottom: 0.9rem;
+}
+
+.panel__title {
+  font-size: clamp(1.8rem, 3.4vw, 2.8rem);
+  line-height: 1.15;
+  margin-bottom: 0.9rem;
+}
+
+.panel__text {
+  color: var(--color-text-muted);
+  font-size: 1rem;
+  max-width: 480px;
+}
+
+.panel--quote .panel__text,
+.panel--quote .quote__text {
+  color: var(--color-text);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  padding: 0.9rem 2rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.btn--primary {
+  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
+  color: #fff;
+  box-shadow: 0 8px 24px -8px rgba(124, 140, 255, 0.6);
+}
+
+.btn--primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px -8px rgba(124, 140, 255, 0.75);
+}
+
+/* ============================================================
+   PANNEAU 0 — HERO
+   ============================================================ */
+.hero__content {
+  max-width: 720px;
+  text-align: center;
+  padding: 0 6vw;
+}
+
+.hero__eyebrow {
+  color: var(--color-accent);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.hero__title {
+  font-size: clamp(2.2rem, 5.5vw, 4rem);
+  line-height: 1.1;
+  margin-bottom: 1.5rem;
+}
+
+.hero__subtitle {
+  color: var(--color-text-muted);
+  font-size: 1.05rem;
+  max-width: 560px;
+  margin: 0 auto 2.5rem;
+}
+
+/* ============================================================
+   PANNEAU CITATION / STATS
+   ============================================================ */
+.quote__text {
+  font-family: var(--font-heading);
+  font-size: clamp(1.4rem, 3vw, 2.1rem);
+  font-weight: 500;
+  line-height: 1.4;
+  margin-bottom: 3rem;
+}
+
+.quote__stats {
+  display: flex;
+  gap: clamp(2rem, 6vw, 5rem);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.stat__number {
+  font-family: var(--font-heading);
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.stat__label {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+/* ============================================================
+   PANNEAU CONTACT + FOOTER
+   ============================================================ */
+.panel--contact {
+  align-items: flex-start;
+  overflow-y: auto;
+  display: block;
+  padding: 7rem 6vw 0;
+}
+
+.contact__wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4rem;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding-bottom: 2rem;
+}
+
+.contact__intro .hero__subtitle {
+  margin: 1rem 0 0;
+  text-align: left;
+  padding: 0;
+}
+
+.contact__form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.field__label {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.field__input {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  color: var(--color-text);
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.field__input:focus {
+  border-color: var(--color-accent);
+}
+
+.field__input--textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+
+.contact__form .btn {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+}
+
+.footer {
+  border-top: 1px solid var(--color-border);
+  /* Espacements resserrés : le panneau contact n'a que 100vh pour loger
+     le formulaire ET le footer au-dessus du contrôle ↑/scrollez/↓ fixé
+     en bas d'écran (voir .scroll-hint). */
+  padding: 2rem 0 1.5rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.footer__cols {
+  display: grid;
+  grid-template-columns: 1.5fr repeat(3, 1fr);
+  gap: 2.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.footer__col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.footer__text {
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  max-width: 220px;
+}
+
+.footer__heading {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+  margin-bottom: 0.25rem;
+}
+
+.footer__link {
+  color: var(--color-text);
+  font-size: 0.92rem;
+  opacity: 0.85;
+  transition: opacity 0.2s ease, color 0.2s ease;
+}
+
+.footer__link:hover {
+  opacity: 1;
+  color: var(--color-accent);
+}
+
+.footer__copy {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* ============================================================
+   RESPONSIVE — sur mobile, le diaporama plein écran est désactivé :
+   on repasse en scroll vertical classique, panneau par panneau.
+   ============================================================ */
+@media (max-width: 768px) {
+  body {
+    height: auto;
+    overflow: visible;
+  }
+
+  .stage {
+    position: static;
+    overflow: visible;
+  }
+
+  .deck {
+    position: static;
+    width: 100%;
+    height: auto;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .panel {
+    /* "relative" et non "static" : le panneau doit rester le contexte
+       de positionnement de .panel__overlay (position:absolute; inset:0).
+       En "static", l'overlay perdrait tout ancêtre positionné et les 8
+       voiles se superposeraient tous au même endroit (viewport), d'où
+       un écran quasi noir sur mobile — ne pas régresser sur ce point. */
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    min-height: 560px;
+  }
+
+  .panel--contact {
+    height: auto;
+    min-height: 0;
+    overflow-y: visible;
+    padding: 5rem 6vw 0;
+  }
+
+  .contact__wrap {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+
+  .footer__cols {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .scroll-hint,
+  .dots,
+  .progress-index {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .footer__cols {
+    grid-template-columns: 1fr;
+  }
+}
