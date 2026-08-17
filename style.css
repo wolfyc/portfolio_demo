@@ -293,6 +293,25 @@ a {
   color: var(--color-text);
 }
 
+.service-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  list-style: none;
+  margin-top: 1.4rem;
+}
+
+.service-tag {
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 244, 248, 0.35);
+  background: rgba(20, 22, 41, 0.4);
+  backdrop-filter: blur(6px);
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
